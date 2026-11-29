@@ -1,0 +1,18 @@
+# Stage I: NTIRE 2020 Spectral Reconstruction Protocol
+dataset:
+  name: NTIRE2020_Clean
+  train_scenes: 450
+  val_scenes: 10
+  wavelength_range_nm: [400, 700]
+  num_bands: 31
+  band_step_nm: 10
+
+training:
+  model: restormer_large
+  optimizer: Adam
+  base_lr: 2.0e-4
+  batch_size: 16
+  epochs: 100
+  patch_size: [128, 128]
+  loss: L1
+  metrics: [MRAE, RMSE, PSNR, SSIM, SAM]

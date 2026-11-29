@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Data, Checkpoints & Large Artifacts
+data/
+datasets/
+checkpoints/
+weights/
+runs/
+outputs/
+results/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npy
+*.npz
+*.mat
+*.h5
+*.hdf5
+*.zip
+*.tar
+*.tar.gz
+*.rar
+
+# Notebooks & IDE
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

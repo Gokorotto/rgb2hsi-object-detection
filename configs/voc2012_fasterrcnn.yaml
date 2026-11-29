@@ -1,0 +1,28 @@
+# Stage II: Faster R-CNN (ResNet-50-FPN V1) Protocol (PASCAL VOC 2012)
+dataset:
+  name: PASCAL_VOC_2012
+  train_images: 5717
+  val_images: 5823
+  num_classes: 20
+  include_difficult: true
+
+training:
+  detector: fasterrcnn_resnet50_fpn
+  weights: FasterRCNN_ResNet50_FPN_Weights.DEFAULT
+  seeds: [42, 123, 456, 789, 999]
+  reconstruction_ablation_seeds: [42, 123]
+  reconstruction_models: [restormer_large, awan_large, hscnn_large]
+  min_size: 512
+  max_size: 512
+  aspect_ratio_preserving: true
+  batch_size: 4
+  epochs: 30
+  optimizer: AdamW
+  base_lr: 1.0e-4
+  weight_decay: 5.0e-4
+  lr_decay_end_factor: 0.01
+  stem_init: proportional_3_over_31_replication
+
+evaluation:
+  score_thresh: 0.001
+  detections_per_img: 300

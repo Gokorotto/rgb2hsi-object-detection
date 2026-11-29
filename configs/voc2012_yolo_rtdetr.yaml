@@ -1,0 +1,28 @@
+# Stage II: YOLO11s & RT-DETR-l Multi-Seed Protocol (PASCAL VOC 2012)
+dataset:
+  name: PASCAL_VOC_2012
+  train_images: 5717
+  val_images: 5823
+  num_classes: 20
+  include_difficult: true
+
+training:
+  detectors: [yolo11s, rtdetr-l]
+  seeds: [42, 123, 456, 789, 999]
+  repeated_rgb_seeds: [42, 123, 456]
+  imgsz: 512
+  batch_size: 8
+  epochs: 30
+  batches_per_epoch: 715
+  total_batches: 21450
+  optimizer: AdamW
+  lr0: 1.0e-4
+  amp: false
+  stem_init: proportional_3_over_31_replication
+
+evaluation:
+  style: ultralytics_ap_per_class
+  iou_thresh: 0.65
+  conf_thresh: 0.001
+  bootstrap_resamples: 10000
+  ci_level: 0.95
