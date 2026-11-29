@@ -122,10 +122,10 @@ def plot_voc_multiseed_v4():
     # Panel (a): Three Detector Families (5 Seeds RGB vs HSI)
     detectors = ["YOLO11s\n(Best Epoch, n=5)", "Faster R-CNN\n(Best Epoch, n=5)", "RT-DETR-l\n(Epoch 30, n=5)"]
     rgb_means = [0.7148, 0.6683, 0.7812]
-    rgb_sds   = [0.0024, 0.0021, 0.0044]
-    hsi_means = [0.6918, 0.6470, 0.7454]
-    hsi_sds   = [0.0033, 0.0026, 0.0137]
-    deltas    = [-0.0231, -0.0213, -0.0358]
+    rgb_sds   = [0.0024, 0.0021, 0.0046]
+    hsi_means = [0.6918, 0.6470, 0.7452]
+    hsi_sds   = [0.0033, 0.0026, 0.0136]
+    deltas    = [-0.0231, -0.0213, -0.0360]
 
     x = np.arange(len(detectors))
     w = 0.34
@@ -154,13 +154,13 @@ def plot_voc_multiseed_v4():
         "E1 NMS Fusion\n(S42, IoU 0.70)",
         "F3 NMS Fusion\n(S42, IoU 0.60)"
     ]
-    c_means = [0.7807, 0.7675, 0.7501, 0.7958, 0.8001]
-    c_sds   = [0.0054, 0.0052, 0.0170, 0.0,    0.0]
+    c_means = [0.7805, 0.7675, 0.7498, 0.7958, 0.8001]
+    c_sds   = [0.0055, 0.0052, 0.0170, 0.0,    0.0]
     c_cols  = ["#24578a", "#7f8c8d", "#2b6e4e", "#c82829", "#e09f00"]
 
     x2 = np.arange(len(cond_labels))
     bars2 = ax2.bar(x2, c_means, yerr=c_sds, capsize=4, width=0.50, color=c_cols, edgecolor="black", linewidth=0.7, zorder=3)
-    ax2.axhline(0.7807, color="#24578a", linestyle="--", linewidth=1.1, alpha=0.75, zorder=2)
+    ax2.axhline(0.7805, color="#24578a", linestyle="--", linewidth=1.1, alpha=0.75, zorder=2)
 
     for b, m, s in zip(bars2, c_means, c_sds):
         offset = s + 0.004 if s > 0 else 0.004
@@ -177,7 +177,7 @@ def plot_voc_multiseed_v4():
     ax2.set_title("(b) Repeated-RGB Control & Decision Fusion (RT-DETR-l)", fontsize=10.5, fontweight="bold", pad=10)
     ax2.grid(axis="y", linestyle="--", alpha=0.45, zorder=0)
 
-    fig.suptitle("PASCAL VOC 2012 — Multi-Seed Single-Detector Parity Gap vs. Decision Fusion Breakthrough", fontsize=12, fontweight="bold", y=0.98)
+    fig.suptitle("PASCAL VOC 2012 — Multi-Seed Single-Detector Comparison vs. Decision-Level Fusion", fontsize=12, fontweight="bold", y=0.98)
     plt.tight_layout(rect=[0, 0, 1, 0.93])
     out_path = os.path.join(OUT_DIR, "voc_multiseed_comparison_v4.png")
     plt.savefig(out_path, dpi=220)

@@ -72,8 +72,8 @@ Raw datasets and trained model weights are not tracked in this repository. Pleas
 |---|---|---:|---:|---:|
 | YOLO11s | Best Ep. (5) | 0.7148 ± 0.0024 | 0.6918 ± 0.0033 | -0.0231 [-0.0264, -0.0206] |
 | Faster R-CNN (V1) | Best Ep. (5) | 0.6683 ± 0.0021 | 0.6470 ± 0.0026 | -0.0213 [-0.0245, -0.0175] |
-| RT-DETR-l | Epoch 30 (5) | 0.7812 ± 0.0044 | 0.7454 ± 0.0137 | -0.0358 [-0.0448, -0.0202] |
-| RT-DETR-l (Repeated-RGB) | Epoch 30 (3) | 0.7807 ± 0.0054 | 0.7675 ± 0.0052 | -0.0132 ± 0.0072 |
+| RT-DETR-l | Epoch 30 (5) | 0.7812 ± 0.0046 | 0.7452 ± 0.0136 | -0.0360 [-0.0451, -0.0203] |
+| RT-DETR-l (Repeated-RGB) | Epoch 30 (3) | 0.7805 ± 0.0055 | 0.7675 ± 0.0052 | -0.0130 ± 0.0073 |
 
 - **Reconstruction-to-Detection Ablation (Faster R-CNN, Seeds 42 & 123):** Restormer-Large (`0.6486`) > AWAN-Large (`0.5983`) > HSCNN-Large (`0.5830`).
 - **Decision-Level Spatial-Spectral NMS Fusion (RT-DETR-l, Seed 42):** Ensemble **E1** ($\text{IoU}=0.70$) achieves **0.7958 mAP$_{50}$ / 0.6250 mAP$_{50:95}$** (+1.84 / +1.30 pp over Seed 42 RGB baseline; improves AP$_{50:95}$ in 19/20 VOC classes over Native31 HSI). Peak mAP$_{50}$ reaches **0.8001** at $\text{IoU}=0.60$ (**F3**).
