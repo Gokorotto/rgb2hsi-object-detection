@@ -75,7 +75,7 @@ def plot_ablation_16runs():
     ax.text(1.0, 0.865, "Single-Modality & Transfer", ha="center", va="center", fontsize=10, fontweight="bold", color="#222222")
     ax.text(4.0, 0.865, "Stem Adaptations", ha="center", va="center", fontsize=10, fontweight="bold", color="#444444")
     ax.text(6.5, 0.865, "Optimization", ha="center", va="center", fontsize=10, fontweight="bold", color="#5c3530")
-    ax.text(9.5, 0.865, "Spatial-Spectral Decision Fusion", ha="center", va="center", fontsize=10, fontweight="bold", color="#b82424")
+    ax.text(9.5, 0.865, "Decision-Level NMS / WBF Fusion", ha="center", va="center", fontsize=10, fontweight="bold", color="#b82424")
 
     ax.set_ylim(0.50, 0.895)
     ax.set_xlim(-0.65, len(labels) - 0.35)
