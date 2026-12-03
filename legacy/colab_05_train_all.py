@@ -1,3 +1,9 @@
+"""AUXILIARY COLAB TRAINING LOOP (early 15-epoch StepLR / torchmetrics prototype).
+
+NOTE: For the verified V5 30-epoch Faster R-CNN (V1) training/evaluation
+protocol (AdamW, LambdaLR linear decay to 0.01, Ultralytics ap_per_class), see
+`stage2_detection/train_fasterrcnn_v1_hsi.py`.
+"""
 import os
 import sys
 import time

@@ -3,6 +3,7 @@ dataset:
   name: PASCAL_VOC_2012
   train_images: 5717
   val_images: 5823
+  val_instances: 15787
   num_classes: 20
   include_difficult: true
 
@@ -17,12 +18,19 @@ training:
   total_batches: 21450
   optimizer: AdamW
   lr0: 1.0e-4
+  weight_decay: 5.0e-4
+  warmup_epochs: 3
   amp: false
-  stem_init: proportional_3_over_31_replication
+  stem_init: proportional_3_over_31_cyclic_replication
+  rtdetr_hsi_storage_note: "Seed 42 trained with FP16 cubes (workers=2, val=True); Seeds 123,456,789,999 trained with uint8 cubes (workers=0, val=False). See 4-seed sensitivity in fusion_and_analysis/bootstrap_stats.py."
 
 evaluation:
+  ultralytics_version: "8.4.174"
   style: ultralytics_ap_per_class
-  iou_thresh: 0.65
   conf_thresh: 0.001
-  bootstrap_resamples: 10000
+  rtdetr_max_det: 300
+  rtdetr_inference_nms: false
+  yolo_inference_nms: ultralytics_default
+  bootstrap_method: exact_enumeration_5_to_5
+  bootstrap_resamples: 3125
   ci_level: 0.95

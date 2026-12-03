@@ -1,70 +1,85 @@
+import csv
+import itertools
+from collections import defaultdict
+from pathlib import Path
+
 import numpy as np
 
-np.random.seed(42)
+RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 
-def bootstrap_ci(data, n_boot=10000, ci=95):
-    boot_means = [np.mean(np.random.choice(data, size=len(data), replace=True)) for _ in range(n_boot)]
-    lower = np.percentile(boot_means, (100 - ci) / 2)
-    upper = np.percentile(boot_means, 100 - (100 - ci) / 2)
-    return lower, upper
 
-def report_group(name, rgb50, rgb95, hsi50, hsi95):
-    d50 = hsi50 - rgb50
-    d95 = hsi95 - rgb95
-    ci50 = bootstrap_ci(d50)
-    ci95 = bootstrap_ci(d95)
-    print(f"=== {name} (n={len(rgb50)}) ===")
-    print(f"RGB mAP50:    {rgb50.mean():.4f} +- {rgb50.std(ddof=1):.4f}  (exact: {rgb50.mean():.5f} +- {rgb50.std(ddof=1):.5f})")
-    print(f"RGB mAP50-95: {rgb95.mean():.4f} +- {rgb95.std(ddof=1):.4f}  (exact: {rgb95.mean():.5f} +- {rgb95.std(ddof=1):.5f})")
-    print(f"HSI mAP50:    {hsi50.mean():.4f} +- {hsi50.std(ddof=1):.4f}  (exact: {hsi50.mean():.5f} +- {hsi50.std(ddof=1):.5f})")
-    print(f"HSI mAP50-95: {hsi95.mean():.4f} +- {hsi95.std(ddof=1):.4f}  (exact: {hsi95.mean():.5f} +- {hsi95.std(ddof=1):.5f})")
-    print(f"Paired Delta mAP50:    {d50.mean():+.4f} +- {d50.std(ddof=1):.4f}  95% CI: [{ci50[0]:+.4f}, {ci50[1]:+.4f}]")
-    print(f"Paired Delta mAP50-95: {d95.mean():+.4f} +- {d95.std(ddof=1):.4f}  95% CI: [{ci95[0]:+.4f}, {ci95[1]:+.4f}]")
+# exact n^n bootstrap percentile ci (5^5 = 3125 for 5 seeds)
+def exact_bootstrap_ci(vals, ci=95.0):
+    means = np.array([np.mean(c) for c in itertools.product(vals, repeat=len(vals))])
+    alpha = (100.0 - ci) / 2.0
+    lo, hi = np.percentile(means, [alpha, 100.0 - alpha])
+    return float(lo), float(hi)
+
+
+def load_multiseed(path: Path):
+    grouped = defaultdict(lambda: defaultdict(dict))
+    with path.open(encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            key = (row["detector"], row["rule"])
+            grouped[key][row["modality"]][int(row["seed"])] = (float(row["map50"]), float(row["map50_95"]))
+    return grouped
+
+
+def report_pair(title, rgb_map, hsi_map, seeds):
+    r50 = np.array([rgb_map[s][0] for s in seeds])
+    r95 = np.array([rgb_map[s][1] for s in seeds])
+    h50 = np.array([hsi_map[s][0] for s in seeds])
+    h95 = np.array([hsi_map[s][1] for s in seeds])
+    d50, d95 = h50 - r50, h95 - r95
+
+    print(f"[{title}] n={len(seeds)} seeds={seeds}")
+    print(f"  rgb      mAP50={r50.mean():.4f} +- {r50.std(ddof=1):.4f} | mAP50:95={r95.mean():.4f} +- {r95.std(ddof=1):.4f}")
+    print(f"  target   mAP50={h50.mean():.4f} +- {h50.std(ddof=1):.4f} | mAP50:95={h95.mean():.4f} +- {h95.std(ddof=1):.4f}")
+    if len(seeds) == 5:
+        c50 = exact_bootstrap_ci(d50)
+        c95 = exact_bootstrap_ci(d95)
+        print(f"  delta50  {d50.mean():+.4f} +- {d50.std(ddof=1):.4f}  ci=[{c50[0]:+.4f}, {c50[1]:+.4f}]")
+        print(f"  delta95  {d95.mean():+.4f} +- {d95.std(ddof=1):.4f}  ci=[{c95[0]:+.4f}, {c95[1]:+.4f}]")
+    else:
+        print(f"  delta50  {d50.mean():+.4f} +- {d50.std(ddof=1):.4f}")
+        print(f"  delta95  {d95.mean():+.4f} +- {d95.std(ddof=1):.4f}")
     print()
 
-# 1. YOLO11s (best checkpoint)
-yolo_rgb50 = np.array([0.71099, 0.71428, 0.71752, 0.71566, 0.71567])
-yolo_rgb95 = np.array([0.52809, 0.53138, 0.53538, 0.53362, 0.53343])
-yolo_hsi50 = np.array([0.69127, 0.69345, 0.69472, 0.69313, 0.68625])
-yolo_hsi95 = np.array([0.51087, 0.50985, 0.51344, 0.50967, 0.50530])
-report_group("YOLO11s (Best Epoch)", yolo_rgb50, yolo_rgb95, yolo_hsi50, yolo_hsi95)
 
-# 2. Faster R-CNN (best checkpoint)
-frcnn_rgb50 = np.array([0.665427, 0.670662, 0.667645, 0.670174, 0.667735])
-frcnn_rgb95 = np.array([0.434600, 0.437848, 0.438741, 0.439696, 0.433844])
-frcnn_hsi50 = np.array([0.651420, 0.645739, 0.646183, 0.644503, 0.647121])
-frcnn_hsi95 = np.array([0.421628, 0.418801, 0.416607, 0.417402, 0.417202])
-report_group("Faster R-CNN (Best Epoch)", frcnn_rgb50, frcnn_rgb95, frcnn_hsi50, frcnn_hsi95)
+def main():
+    g = load_multiseed(RESULTS_DIR / "stage2_voc2012_multiseed.csv")
+    s5 = [42, 123, 456, 789, 999]
 
-# 3. RT-DETR-l (Epoch 30 CSV)
-rtdetr_rgb50 = np.array([0.774640, 0.784930, 0.782500, 0.778710, 0.784970])
-rtdetr_rgb95 = np.array([0.608980, 0.614320, 0.614220, 0.611030, 0.617210])
-rtdetr_hsi50 = np.array([0.769640, 0.738840, 0.741720, 0.736880, 0.739870])
-rtdetr_hsi95 = np.array([0.601930, 0.568570, 0.573370, 0.567040, 0.570850])
-report_group("RT-DETR-l (Epoch 30 CSV)", rtdetr_rgb50, rtdetr_rgb95, rtdetr_hsi50, rtdetr_hsi95)
+    # 5-seed paired results (table 3)
+    report_pair("yolo11s best_epoch", g[("yolo11s", "best_epoch")]["rgb"], g[("yolo11s", "best_epoch")]["hsi"], s5)
+    report_pair("faster_rcnn_v1 best_epoch", g[("faster_rcnn_v1", "best_epoch")]["rgb"], g[("faster_rcnn_v1", "best_epoch")]["hsi"], s5)
+    report_pair("rtdetr_l epoch_30", g[("rtdetr_l", "epoch_30")]["rgb"], g[("rtdetr_l", "epoch_30")]["hsi"], s5)
 
-# 4. Repeated-RGB (3 seeds: 42, 123, 456) vs RGB & HSI (Epoch 30)
-rep_50 = np.array([0.768400, 0.772190, 0.761910])
-rep_95 = np.array([0.599300, 0.601230, 0.591910])
-rgb3_50 = rtdetr_rgb50[:3]
-rgb3_95 = rtdetr_rgb95[:3]
-hsi3_50 = rtdetr_hsi50[:3]
-hsi3_95 = rtdetr_hsi95[:3]
+    # 4-seed homogeneous uint8 sensitivity (excluding fp16 seed 42)
+    report_pair("rtdetr_l uint8 sensitivity", g[("rtdetr_l", "epoch_30")]["rgb"], g[("rtdetr_l", "epoch_30")]["hsi"], [123, 456, 789, 999])
 
-print("=== Repeated-RGB Control (3 seeds: 42, 123, 456, Epoch 30) ===")
-print(f"Rep-RGB mAP50:    {rep_50.mean():.4f} +- {rep_50.std(ddof=1):.4f}")
-print(f"Rep-RGB mAP50-95: {rep_95.mean():.4f} +- {rep_95.std(ddof=1):.4f}")
-d_rep_rgb50 = rep_50 - rgb3_50
-d_rep_rgb95 = rep_95 - rgb3_95
-print(f"Rep-RGB - RGB (3 seeds) mAP50:    {d_rep_rgb50.mean():+.4f} +- {d_rep_rgb50.std(ddof=1):.4f}")
-print(f"Rep-RGB - RGB (3 seeds) mAP50-95: {d_rep_rgb95.mean():+.4f} +- {d_rep_rgb95.std(ddof=1):.4f}")
-d_hsi_rep50 = hsi3_50 - rep_50
-d_hsi_rep95 = hsi3_95 - rep_95
-print(f"HSI - Rep-RGB (3 seeds) mAP50:    {d_hsi_rep50.mean():+.4f} +- {d_hsi_rep50.std(ddof=1):.4f}")
-print(f"HSI - Rep-RGB (3 seeds) mAP50-95: {d_hsi_rep95.mean():+.4f} +- {d_hsi_rep95.std(ddof=1):.4f}")
+    # 3-seed repeated-rgb control
+    s3 = [42, 123, 456]
+    report_pair("rtdetr_l rep-rgb vs rgb", g[("rtdetr_l", "epoch_30")]["rgb"], g[("rtdetr_l", "epoch_30")]["repeated_rgb"], s3)
+    report_pair("rtdetr_l hsi vs rep-rgb", g[("rtdetr_l", "epoch_30")]["repeated_rgb"], g[("rtdetr_l", "epoch_30")]["hsi"], s3)
 
-# Also Repeated-RGB best epoch (3 seeds)
-rep_best50 = np.array([0.771620, 0.774030, 0.768360])
-rep_best95 = np.array([0.601390, 0.604290, 0.596390])
-print(f"\nRep-RGB (Best Epoch, 3 seeds) mAP50:    {rep_best50.mean():.4f} +- {rep_best50.std(ddof=1):.4f}")
-print(f"Rep-RGB (Best Epoch, 3 seeds) mAP50-95: {rep_best95.mean():.4f} +- {rep_best95.std(ddof=1):.4f}")
+    # 2-seed reconstructor comparison (table 4)
+    print("[faster_rcnn_v1 reconstructor ablation (seeds 42, 123)]")
+    by_rec = defaultdict(list)
+    with (RESULTS_DIR / "stage2_reconstructor_ablation.csv").open(encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            by_rec[row["reconstructor"]].append((float(row["map50"]), float(row["map50_95"])))
+    for name, vals in by_rec.items():
+        a50 = np.array([v[0] for v in vals])
+        a95 = np.array([v[1] for v in vals])
+        print(f"  {name:<16} mAP50={a50.mean():.4f} +- {a50.std(ddof=1):.4f} | mAP50:95={a95.mean():.4f} +- {a95.std(ddof=1):.4f}")
+
+    # per-class e1 - b2 check (table s6)
+    with (RESULTS_DIR / "stage2_seed42_per_class_ap.csv").open(encoding="utf-8") as f:
+        diffs = [float(r["e1_minus_b2"]) for r in csv.DictReader(f)]
+    pos = sum(d > 0 for d in diffs)
+    print(f"\n[seed 42 per-class e1 - b2] improved={pos}/{len(diffs)} | mean={np.mean(diffs):+.4f}")
+
+
+if __name__ == "__main__":
+    main()

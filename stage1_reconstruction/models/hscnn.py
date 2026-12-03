@@ -46,7 +46,7 @@ class HSCNN(nn.Module):
         num_res: Number of residual blocks in bottleneck.
     """
 
-    def __init__(self, in_ch=3, out_ch=7, base=64, num_res=4):
+    def __init__(self, in_ch=3, out_ch=31, base=64, num_res=4):
         super().__init__()
         # encoder
         self.enc1 = ConvBlock(in_ch, base)

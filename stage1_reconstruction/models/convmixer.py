@@ -18,7 +18,7 @@ class ConvMixer(nn.Module):
     ConvMixer for RGB-to-HSI.
     Uses Patch Embedding followed by Depthwise (Spatial) and Pointwise (Channel) mixings.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, depth=8, kernel_size=7):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, depth=8, kernel_size=7):
         super().__init__()
         
         # Patch embedding (patch_size=1 used to preserve resolution for image-to-image)

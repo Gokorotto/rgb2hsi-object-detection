@@ -1,184 +1,122 @@
-"""
-Ana script: Tüm adımları sırayla çalıştırır
-"""
+import argparse
+import json
 import os
+import subprocess
 import sys
 
-from model import available_models
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
 
-def step1_preprocessing():
-    """Adım 1: Veri ön işleme"""
-    print("=" * 60)
-    print("ADIM 1: Veri Ön İşleme")
-    print("=" * 60)
-    
-    from data_preprocessing import process_mat_files
-    
-    MAT_FOLDER = "NTIRE2020_Train_Spectral"
-    OUTPUT_RGB = "data/rgb"
-    OUTPUT_HSI = "data/hsi_7band"
-    
-    if not os.path.exists(MAT_FOLDER):
-        print(f"HATA: {MAT_FOLDER} klasörü bulunamadı!")
-        return False
-    
-    process_mat_files(MAT_FOLDER, OUTPUT_RGB, OUTPUT_HSI, visualize_sample=True)
-    return True
+from models import available_models, create_model
+from dataset import HSIDataset
+from test import calculate_metrics
 
-def step2_train(model_name):
-    """Adım 2: Model eğitimi"""
-    print("\n" + "=" * 60)
-    print("ADIM 2: Model Eğitimi")
-    print("=" * 60)
-    
-    # Veri klasörlerinin varlığını kontrol et
-    if not os.path.exists("data/rgb") or not os.path.exists("data/hsi_7band"):
-        print("HATA: Önce veri ön işleme yapılmalı!")
-        print("Çalıştırın: python data_preprocessing.py")
-        return False
-    
-    import subprocess
-    result = subprocess.run(
-        [sys.executable, "train.py", "--model", model_name], capture_output=False
-    )
-    return result.returncode == 0
 
-def step3_test(model_name):
-    """Adım 3: Test ve değerlendirme"""
-    print("\n" + "=" * 60)
-    print("ADIM 3: Test ve Değerlendirme")
-    print("=" * 60)
-    
-    ckpt_path = os.path.join("checkpoints", model_name, "best_model.pth")
-    if not os.path.exists(ckpt_path):
-        print("HATA: Eğitilmiş model bulunamadı!")
-        print("Önce eğitim yapılmalı: python train.py")
-        return False
-    
-    import subprocess
-    result = subprocess.run(
-        [sys.executable, "test.py", "--model", model_name], capture_output=False
-    )
-    return result.returncode == 0
+def train_stage1(args):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
 
-def step4_visualize(model_name):
-    """Adım 4: Görselleştirme"""
-    print("\n" + "=" * 60)
-    print("ADIM 4: Görselleştirme")
-    print("=" * 60)
-    
-    ckpt_path = os.path.join("checkpoints", model_name, "best_model.pth")
-    if not os.path.exists(ckpt_path):
-        print("HATA: Eğitilmiş model bulunamadı!")
-        return False
-    
-    import subprocess
-    # Tahminleri görselleştir
-    result1 = subprocess.run(
-        [
-            sys.executable,
-            "visualize.py",
-            "--model",
-            model_name,
-            "--num_samples",
-            "10",
-        ],
-        capture_output=False,
-    )
-    
-    # Eğitim geçmişini çiz
-    history_path = os.path.join("results", model_name, "training_history.json")
-    if os.path.exists(history_path):
-        subprocess.run(
-            [sys.executable, "visualize.py", "--model", model_name, "--plot_history"],
-            capture_output=False,
-        )
-    
-    return result1.returncode == 0
+    # build 3 -> 31 spectral model
+    model = create_model(args.model, in_ch=3, out_ch=args.out_ch).to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"{args.model} | 3->{args.out_ch} | {n_params / 1e6:.2f}M | {device}")
+
+    # quick forward check without data
+    if args.dry_run:
+        x = torch.randn(1, 3, args.patch_size, args.patch_size, device=device)
+        with torch.no_grad():
+            y = model(x)
+        print(f"dry run ok: {tuple(x.shape)} -> {tuple(y.shape)}")
+        return
+
+    # loaders
+    train_ds = HSIDataset(args.train_rgb, args.train_hsi, target_size=(args.patch_size, args.patch_size), augment=True)
+    val_ds = HSIDataset(args.val_rgb, args.val_hsi, target_size=(args.patch_size, args.patch_size), augment=False)
+    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers)
+    val_loader = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=0)
+
+    # l1 loss + adam (stage 1 protocol)
+    criterion = nn.L1Loss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+
+    save_name = args.exp_name or args.model
+    ckpt_dir = os.path.join("checkpoints", save_name)
+    res_dir = os.path.join("results", save_name)
+    os.makedirs(ckpt_dir, exist_ok=True)
+    os.makedirs(res_dir, exist_ok=True)
+
+    best_mrae = float("inf")
+    history = []
+
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        train_loss = 0.0
+        for imgs, targets in train_loader:
+            imgs, targets = imgs.to(device), targets.to(device)
+            optimizer.zero_grad()
+            loss = criterion(model(imgs), targets)
+            loss.backward()
+            optimizer.step()
+            train_loss += loss.item() * imgs.size(0)
+        train_loss /= len(train_ds)
+
+        # val metrics
+        model.eval()
+        mrae_list, psnr_list = [], []
+        with torch.no_grad():
+            for imgs, targets in val_loader:
+                preds = model(imgs.to(device)).float()
+                m = calculate_metrics(preds, targets.to(device).float())
+                mrae_list.append(m["mrae"])
+                psnr_list.append(m["psnr"])
+
+        val_mrae = float(np.mean(mrae_list))
+        val_psnr = float(np.mean(psnr_list))
+        history.append({"epoch": epoch, "train_l1": train_loss, "val_mrae": val_mrae, "val_psnr": val_psnr})
+        print(f"ep {epoch:03d}/{args.epochs} | l1={train_loss:.5f} | mrae={val_mrae:.5f} | psnr={val_psnr:.2f}")
+
+        # save best by mrae
+        if val_mrae < best_mrae:
+            best_mrae = val_mrae
+            torch.save(
+                {"epoch": epoch, "val_loss": val_mrae, "model_state_dict": model.state_dict()},
+                os.path.join(ckpt_dir, "best_model.pth"),
+            )
+
+    with open(os.path.join(res_dir, "training_history.json"), "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2)
+
 
 def main():
-    """Ana fonksiyon"""
-    import argparse
-    
-    parser = argparse.ArgumentParser(description="RGB to HSI Projesi - Tüm Adımlar")
-    parser.add_argument("--step", type=int, choices=[1, 2, 3, 4],
-                       help="Sadece belirli bir adımı çalıştır (1: preprocessing, 2: train, 3: test, 4: visualize)")
-    parser.add_argument("--skip-preprocessing", action="store_true",
-                       help="Ön işlemeyi atla (veriler zaten hazırsa)")
-    parser.add_argument("--skip-train", action="store_true",
-                       help="Eğitimi atla")
-    parser.add_argument("--skip-test", action="store_true",
-                       help="Testi atla")
-    parser.add_argument("--skip-visualize", action="store_true",
-                       help="Görselleştirmeyi atla")
-    parser.add_argument(
-        "--model",
-        type=str,
-        default="hscnn",
-        choices=available_models(),
-        help="Çalıştırılacak model",
-    )
-    
-    args = parser.parse_args()
-    model_name = args.model.lower()
-    
-    # Tek adım çalıştırma
-    if args.step:
-        if args.step == 1:
-            step1_preprocessing()
-        elif args.step == 2:
-            step2_train(model_name)
-        elif args.step == 3:
-            step3_test(model_name)
-        elif args.step == 4:
-            step4_visualize(model_name)
-        return
-    
-    # Tüm adımları çalıştır
-    print("\n" + "=" * 60)
-    print("RGB to HSI Projesi - Tüm Adımlar")
-    print("=" * 60)
-    
-    success = True
-    
-    # Adım 1: Veri ön işleme
-    if not args.skip_preprocessing:
-        success = step1_preprocessing()
-        if not success:
-            print("\nVeri ön işleme başarısız! Devam edilemiyor.")
-            return
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", type=str, default="restormer_large", choices=available_models())
+    p.add_argument("--exp_name", type=str, default=None)
+    p.add_argument("--out_ch", type=int, default=31)
+    p.add_argument("--train_rgb", type=str, default="data/train/rgb")
+    p.add_argument("--train_hsi", type=str, default="data/train/hsi")
+    p.add_argument("--val_rgb", type=str, default="data/val/rgb")
+    p.add_argument("--val_hsi", type=str, default="data/val/hsi")
+    p.add_argument("--patch_size", type=int, default=128)
+    p.add_argument("--batch_size", type=int, default=16)
+    p.add_argument("--epochs", type=int, default=100)
+    p.add_argument("--lr", type=float, default=2e-4)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--num_workers", type=int, default=0)
+    p.add_argument("--dry_run", action="store_true")
+    p.add_argument("--eval_only", action="store_true")
+    args = p.parse_args()
+
+    if args.eval_only:
+        cmd = [sys.executable, os.path.join(os.path.dirname(__file__), "test.py"), "--model", args.model, "--out_ch", str(args.out_ch)]
+        if args.exp_name:
+            cmd += ["--exp_name", args.exp_name]
+        subprocess.run(cmd, check=True)
     else:
-        print("\nVeri ön işleme atlandı.")
-    
-    # Adım 2: Eğitim
-    if not args.skip_train:
-        success = step2_train(model_name)
-        if not success:
-            print("\nEğitim başarısız!")
-            return
-    else:
-        print("\nEğitim atlandı.")
-    
-    # Adım 3: Test
-    if not args.skip_test:
-        success = step3_test(model_name)
-        if not success:
-            print("\nTest başarısız!")
-    else:
-        print("\nTest atlandı.")
-    
-    # Adım 4: Görselleştirme
-    if not args.skip_visualize:
-        step4_visualize(model_name)
-    else:
-        print("\nGörselleştirme atlandı.")
-    
-    print("\n" + "=" * 60)
-    print("Tüm adımlar tamamlandı!")
-    print("=" * 60)
+        train_stage1(args)
+
 
 if __name__ == "__main__":
     main()
-
-
-

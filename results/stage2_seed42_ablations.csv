@@ -1,0 +1,16 @@
+id,factor,configuration,description,map50,map50_95
+B1,Baseline,RGB (3-ch 512 px),Single-model RGB reference checkpoint,0.7774,0.6120
+B2,Baseline,Native31 HSI (512 px),3/31 cyclic stem adaptation on VOC HSI,0.7750,0.6060
+A1,Stem design,31->3 Conv Adapter,Learnable 1x1 projection before RGB stem,0.7661,0.6026
+A2,Stem design,Dual-Branch Stem,Separate spatial and spectral entry branches,0.7515,0.5821
+A3,Dim. red.,PCA Spectral Projection,Projection onto first two principal components,0.7595,0.5913
+A4,Sampling,Class-Weighted Sampling,Image reweighting for rare VOC categories,0.7683,0.5992
+A5,Fine-tuning,10-Epoch Refinement,Continued training from B2 (best at epoch 2),0.7681,0.6004
+A6,Schedule,40-Epoch Cosine Decay,Extended training from 30 to 40 epochs,0.7589,0.5947
+Res1,Resolution,RGB 640 px,Resolution sweep (paired 512 px: 0.7776 / 0.6121),0.7724,0.6029
+Res2,Resolution,HSI 640 px,Resolution sweep (paired 512 px: 0.7746 / 0.6056),0.7684,0.5964
+C1,Transfer,COCO->VOC HSI,5-ep. COCO-80 HSI (9026 img) then VOC fine-tuned,0.7759,0.6044
+F1,Box fusion,WBF (IoU=0.55),Weighted box averaging of B2 + C1,0.7644,0.5661
+F2,NMS fusion,Class-wise NMS (theta=0.80),Permissive suppression threshold (B2 + C1),0.7859,0.6240
+E1,NMS fusion,Class-wise NMS (theta=0.70),B2 + C1 (peak mAP50:95; val-tuned),0.7958,0.6250
+F3,NMS fusion,Class-wise NMS (theta=0.60),More aggressive suppression (B2 + C1; peak mAP50),0.8001,0.6219

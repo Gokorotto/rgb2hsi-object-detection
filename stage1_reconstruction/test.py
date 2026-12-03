@@ -1,233 +1,134 @@
-"""
-Test scripti: Bağımsız test seti üzerinde model değerlendirmesi.
-
-Kullanım:
-    python test.py                    # HSCNN (varsayılan)
-    python test.py --model unet
-    python test.py --model uformer
-    python test.py --all              # Tüm modelleri test et
-"""
 import argparse
 import json
 import os
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
-from torch.amp import autocast
-from tqdm import tqdm
 from skimage.metrics import structural_similarity as ssim_fn
+from torch.amp import autocast
+from torch.utils.data import DataLoader
+from tqdm import tqdm
 
-from model import create_model, available_models
 from dataset import HSIDataset
-from losses import HSCLoss
+from models import available_models, create_model
 
 
-def calculate_metrics(pred: torch.Tensor, target: torch.Tensor) -> dict:
-    """Tek bir batch için metrikleri hesapla."""
+# per-scene reconstruction metrics (mrae, rmse, psnr, sam, ssim)
+def calculate_metrics(pred, target):
     with torch.no_grad():
         mse = torch.mean((pred - target) ** 2).item()
-        rmse = np.sqrt(mse)
-        psnr = 20 * np.log10(1.0 / np.sqrt(mse)) if mse > 0 else float("inf")
+        rmse = float(np.sqrt(mse))
+        psnr = float(20 * np.log10(1.0 / np.sqrt(mse))) if mse > 0 else float("inf")
         mae = torch.mean(torch.abs(pred - target)).item()
 
-        # SAM (per-pixel, sonra ortalama)
-        pred_flat = pred.permute(0, 2, 3, 1).reshape(-1, pred.shape[1])
-        target_flat = target.permute(0, 2, 3, 1).reshape(-1, target.shape[1])
-        dot = torch.sum(pred_flat * target_flat, dim=1)
-        pred_norm = torch.norm(pred_flat, dim=1)
-        target_norm = torch.norm(target_flat, dim=1)
-        cos = dot / (pred_norm * target_norm + 1e-8)
-        cos = torch.clamp(cos, -1 + 1e-7, 1 - 1e-7)
-        sam = torch.mean(torch.acos(cos)).item()
+        # sam in radians
+        p_flat = pred.permute(0, 2, 3, 1).reshape(-1, pred.shape[1])
+        t_flat = target.permute(0, 2, 3, 1).reshape(-1, target.shape[1])
+        cos = torch.sum(p_flat * t_flat, dim=1) / (torch.norm(p_flat, dim=1) * torch.norm(t_flat, dim=1) + 1e-8)
+        sam = torch.mean(torch.acos(torch.clamp(cos, -1 + 1e-7, 1 - 1e-7))).item()
 
-        # MRAE
+        # mrae
         mrae = torch.mean(torch.abs(pred - target) / (target + 1e-8)).item()
 
-        # ERGAS
-        rmse_per_band = torch.sqrt(torch.mean((pred - target)**2, dim=[2, 3]))
-        mean_per_band = torch.mean(target, dim=[2, 3])
-        ergas_val = 100 * torch.sqrt(torch.mean((rmse_per_band / (mean_per_band + 1e-8))**2, dim=1))
-        ergas = torch.mean(ergas_val).item()
+        # ergas
+        rmse_b = torch.sqrt(torch.mean((pred - target) ** 2, dim=[2, 3]))
+        mean_b = torch.mean(target, dim=[2, 3])
+        ergas = torch.mean(100 * torch.sqrt(torch.mean((rmse_b / (mean_b + 1e-8)) ** 2, dim=1))).item()
 
-    # SSIM
-    pred_np = pred.detach().cpu().numpy()
-    target_np = target.detach().cpu().numpy()
-    ssim_val = 0.0
-    b_size, c_size, _, _ = pred_np.shape
-    for b in range(b_size):
-        for c in range(c_size):
-            ssim_val += ssim_fn(target_np[b, c], pred_np[b, c], data_range=1.0)
-    ssim_val /= (b_size * c_size)
+    # band-averaged ssim
+    p_np = pred.detach().cpu().numpy()
+    t_np = target.detach().cpu().numpy()
+    b_sz, c_sz = p_np.shape[:2]
+    ssim_val = sum(ssim_fn(t_np[b, c], p_np[b, c], data_range=1.0) for b in range(b_sz) for c in range(c_sz))
+    ssim_val /= (b_sz * c_sz)
 
-    return {"mse": mse, "rmse": rmse, "psnr": psnr, "mae": mae, "sam": sam, "mrae": mrae, "ergas": ergas, "ssim": ssim_val}
+    return {"mse": mse, "rmse": rmse, "psnr": psnr, "mae": mae, "sam": sam, "mrae": mrae, "ergas": ergas, "ssim": float(ssim_val)}
 
 
-def test_model(model, dataloader, device):
-    """Modeli test et ve per-image metrikleri döndür."""
+def test_model(model, loader, device):
     model.eval()
-    all_metrics = {"mse": [], "rmse": [], "psnr": [], "mae": [], "sam": [], "mrae": [], "ergas": [], "ssim": []}
+    all_m = {k: [] for k in ("mse", "rmse", "psnr", "mae", "sam", "mrae", "ergas", "ssim")}
 
     with torch.no_grad():
-        for imgs, targets in tqdm(dataloader, desc="  Test"):
-            imgs = imgs.to(device, non_blocking=True)
-            targets = targets.to(device, non_blocking=True)
-
-            with autocast(device_type="cuda", enabled=device.type == "cuda"):
+        for imgs, targets in tqdm(loader, desc="eval"):
+            imgs, targets = imgs.to(device, non_blocking=True), targets.to(device, non_blocking=True)
+            with autocast(device_type="cuda", enabled=False):
                 pred = model(imgs)
+            m = calculate_metrics(pred.float(), targets.float())
+            for k, v in m.items():
+                all_m[k].append(v)
 
-            # float32'ye geri dön (metrik hesaplama için)
-            pred = pred.float()
-            targets = targets.float()
-
-            metrics = calculate_metrics(pred, targets)
-            for k, v in metrics.items():
-                all_metrics[k].append(v)
-
-    # Ortalama ve std
-    avg = {k: float(np.mean(v)) for k, v in all_metrics.items()}
-    std = {k: float(np.std(v)) for k, v in all_metrics.items()}
-
-    return avg, std, all_metrics
+    avg = {k: float(np.mean(v)) for k, v in all_m.items()}
+    std = {k: float(np.std(v)) for k, v in all_m.items()}
+    return avg, std, all_m
 
 
-def load_model(model_name: str, checkpoint_path: str, device: torch.device):
-    """Model yükle."""
-    if model_name == "uformer":
-        model = create_model(
-            model_name, in_ch=3, out_ch=7,
-            base=32, depths=[1, 1, 1, 1], window_size=4, num_heads=2,
-        )
-    else:
-        model = create_model(model_name, in_ch=3, out_ch=7)
-
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
-    model.load_state_dict(checkpoint["model_state_dict"])
-    model = model.to(device)
-    model.eval()
-
-    epoch = checkpoint.get("epoch", "?")
-    val_loss = checkpoint.get("val_loss", "?")
-    print(f"  Yüklendi: {checkpoint_path} (epoch {epoch}, val_loss {val_loss:.6f})")
-
-    return model
+def load_model(model_name, ckpt_path, device, out_ch=31):
+    model = create_model(model_name, in_ch=3, out_ch=out_ch)
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
+    model.load_state_dict(sd)
+    return model.to(device).eval()
 
 
-def test_single_model(model_name: str, device: torch.device, test_loader: DataLoader, exp_name: str = None):
-    """Tek model test et."""
-    save_name = exp_name if exp_name else model_name
-    checkpoint_path = os.path.join("checkpoints", save_name, "best_model.pth")
-    if not os.path.exists(checkpoint_path):
-        print(f"  [ATLANDI] Checkpoint bulunamadı: {checkpoint_path}")
+def eval_one(model_name, device, loader, exp_name=None, out_ch=31, strict=True):
+    save_name = exp_name or model_name
+    ckpt_path = os.path.join("checkpoints", save_name, "best_model.pth")
+    if not os.path.exists(ckpt_path):
+        if strict:
+            raise FileNotFoundError(f"checkpoint not found: {ckpt_path}")
+        print(f"skip (no ckpt): {ckpt_path}")
         return None
 
-    model = load_model(model_name, checkpoint_path, device)
-    avg, std, per_image = test_model(model, test_loader, device)
+    model = load_model(model_name, ckpt_path, device, out_ch=out_ch)
+    avg, std, per_img = test_model(model, loader, device)
 
-    # Sonuçları yazdır
-    print(f"\n  {'Metrik':<10} {'Ortalama':>12} {'± Std':>12}")
-    print(f"  {'─'*36}")
-    print(f"  {'MSE':<10} {avg['mse']:>12.6f} ± {std['mse']:.6f}")
-    print(f"  {'RMSE':<10} {avg['rmse']:>12.6f} ± {std['rmse']:.6f}")
-    print(f"  {'PSNR (dB)':<10} {avg['psnr']:>12.2f} ± {std['psnr']:.2f}")
-    print(f"  {'MAE':<10} {avg['mae']:>12.6f} ± {std['mae']:.6f}")
-    print(f"  {'SAM (rad)':<10} {avg['sam']:>12.6f} ± {std['sam']:.6f}")
-    print(f"  {'MRAE':<10} {avg['mrae']:>12.6f} ± {std['mrae']:.6f}")
-    print(f"  {'ERGAS':<10} {avg['ergas']:>12.6f} ± {std['ergas']:.6f}")
-    print(f"  {'SSIM':<10} {avg['ssim']:>12.6f} ± {std['ssim']:.6f}")
+    for k in ("mrae", "rmse", "psnr", "ssim", "sam"):
+        print(f"  {k:<6} {avg[k]:.4f} +- {std[k]:.4f}")
 
-    # Kaydet
-    results_dir = os.path.join("results", save_name)
-    os.makedirs(results_dir, exist_ok=True)
-    results = {"avg": avg, "std": std, "per_image": per_image}
-    with open(os.path.join(results_dir, "test_results.json"), "w") as f:
-        json.dump(results, f, indent=2)
-
+    res_dir = os.path.join("results", save_name)
+    os.makedirs(res_dir, exist_ok=True)
+    with open(os.path.join(res_dir, "test_results.json"), "w", encoding="utf-8") as f:
+        json.dump({"avg": avg, "std": std, "per_image": per_img}, f, indent=2)
     return avg
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RGB→HSI model testi (bağımsız test seti)")
-    parser.add_argument("--model", type=str, default="hscnn", choices=available_models())
-    parser.add_argument("--exp_name", type=str, default=None, help="Özel model klasörü")
-    parser.add_argument("--all", action="store_true", help="Tüm modelleri test et")
-    parser.add_argument("--test_rgb", type=str, default="data/test/rgb")
-    parser.add_argument("--test_hsi", type=str, default="data/test/hsi")
-    parser.add_argument("--batch_size", type=int, default=1)
-    parser.add_argument("--img_size", type=int, nargs=2, default=None, metavar=("H", "W"))
-    args = parser.parse_args()
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", type=str, default="restormer_large", choices=available_models())
+    p.add_argument("--out_ch", type=int, default=31)
+    p.add_argument("--exp_name", type=str, default=None)
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--test_rgb", type=str, default="data/val/rgb")
+    p.add_argument("--test_hsi", type=str, default="data/val/hsi")
+    p.add_argument("--batch_size", type=int, default=1)
+    p.add_argument("--allow_batched", action="store_true", help="allow batch_size > 1 (changes scene-macro rmse/psnr)")
+    p.add_argument("--img_size", type=int, nargs=2, default=None, metavar=("H", "W"))
+    args = p.parse_args()
+
+    if args.batch_size != 1 and not args.allow_batched:
+        raise ValueError("use --batch_size 1 for exact scene-macro rmse/psnr (or pass --allow_batched)")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Device: {device}")
-
-    # Test seti kontrol
     if not os.path.isdir(args.test_rgb) or not os.path.isdir(args.test_hsi):
-        print(f"HATA: Test klasörleri bulunamadı!")
-        print(f"  RGB: {args.test_rgb}")
-        print(f"  HSI: {args.test_hsi}")
-        print("Önce data_preprocessing.py çalıştırın.")
-        return
+        raise FileNotFoundError(f"missing dirs: {args.test_rgb} / {args.test_hsi}")
 
-    models_to_test = available_models() if args.all else [args.model.lower()]
-    all_results = {}
+    names = available_models() if args.all else [args.model.lower()]
+    summary = {}
 
-    for model_name in models_to_test:
-        # Uformer için farklı boyut
-        if args.img_size:
-            img_size = tuple(args.img_size)
-        else:
-            img_size = (128, 128) if model_name == "uformer" else (256, 256)
+    for name in names:
+        img_size = tuple(args.img_size) if args.img_size else ((128, 128) if name == "uformer" else (256, 256))
+        ds = HSIDataset(args.test_rgb, args.test_hsi, target_size=img_size, augment=False)
+        loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False, num_workers=0)
+        print(f"\n[{name}] n={len(ds)} size={img_size}")
+        res = eval_one(name, device, loader, exp_name=args.exp_name, out_ch=args.out_ch, strict=not args.all)
+        if res:
+            summary[args.exp_name or name] = res
 
-        test_dataset = HSIDataset(
-            args.test_rgb, args.test_hsi,
-            target_size=img_size, augment=False,
-        )
-        test_loader = DataLoader(
-            test_dataset, batch_size=args.batch_size,
-            shuffle=False, num_workers=0,
-        )
-
-        print(f"\n{'='*60}")
-        print(f"Model: {model_name.upper()} | Test: {len(test_dataset)} görüntü | Boyut: {img_size}")
-        print(f"{'='*60}")
-
-        result = test_single_model(model_name, device, test_loader, exp_name=args.exp_name)
-        if result:
-            save_name = args.exp_name if args.exp_name else model_name
-            all_results[save_name] = result
-
-    # Karşılaştırma tablosu
-    if len(all_results) > 1:
-        print(f"\n{'='*60}")
-        print("MODEL KARŞILAŞTIRMASI (Bağımsız Test Seti)")
-        print(f"{'='*60}")
-
-        header = f"{'Metrik':<12}"
-        for name in all_results:
-            header += f" {name.upper():>12}"
-        print(header)
-        print("─" * len(header))
-
-        for metric in ["mse", "rmse", "psnr", "mae", "sam", "mrae", "ergas", "ssim"]:
-            row = f"{metric.upper():<12}"
-            values = [all_results[n][metric] for n in all_results]
-            best_idx = np.argmin(values) if metric not in ["psnr", "ssim"] else np.argmax(values)
-            for i, name in enumerate(all_results):
-                val = all_results[name][metric]
-                marker = " ★" if i == best_idx else "  "
-                if metric in ["psnr", "ergas"]:
-                    row += f" {val:>10.2f}{marker}"
-                elif metric == "ssim":
-                    row += f" {val:>10.4f}{marker}"
-                else:
-                    row += f" {val:>10.6f}{marker}"
-            print(row)
-
-        # Karşılaştırma sonucunu kaydet
+    if len(summary) > 1:
         os.makedirs("results", exist_ok=True)
-        with open("results/comparison.json", "w") as f:
-            json.dump(all_results, f, indent=2)
-        print(f"\nKarşılaştırma kaydedildi: results/comparison.json")
+        with open("results/comparison.json", "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
 
 
 if __name__ == "__main__":

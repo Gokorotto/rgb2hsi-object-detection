@@ -3,12 +3,14 @@ dataset:
   name: PASCAL_VOC_2012
   train_images: 5717
   val_images: 5823
+  val_instances: 15787
   num_classes: 20
   include_difficult: true
 
 training:
   detector: fasterrcnn_resnet50_fpn
   weights: FasterRCNN_ResNet50_FPN_Weights.DEFAULT
+  script: stage2_detection/train_fasterrcnn_v1_hsi.py
   seeds: [42, 123, 456, 789, 999]
   reconstruction_ablation_seeds: [42, 123]
   reconstruction_models: [restormer_large, awan_large, hscnn_large]
@@ -20,9 +22,17 @@ training:
   optimizer: AdamW
   base_lr: 1.0e-4
   weight_decay: 5.0e-4
+  lr_schedule: linear_lambda_decay
   lr_decay_end_factor: 0.01
-  stem_init: proportional_3_over_31_replication
+  stem_init: proportional_3_over_31_cyclic_replication
+  normalization: empirical_256_train_cubes_64x64_std_floor_1e-3
+  normalization_note: "Verified from primary Restormer-HSI Seed 999 script; cross-run parity for independent AWAN/HSCNN runs was not retrospectively audited from one unified script."
 
 evaluation:
+  ultralytics_version: "8.4.174"
+  style: ultralytics_ap_per_class
   score_thresh: 0.001
   detections_per_img: 300
+  bootstrap_method: exact_enumeration_5_to_5
+  bootstrap_resamples: 3125
+  ci_level: 0.95

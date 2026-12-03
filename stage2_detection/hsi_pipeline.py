@@ -82,12 +82,13 @@ def load_model(checkpoint, device='cpu'):
 def validate_tensor(tensor, hw=None):
     if not isinstance(tensor, torch.Tensor) or tensor.ndim != 3 or tensor.shape[0] != 31:
         raise ValueError('Expected [31,H,W] tensor')
-    if tensor.dtype not in (torch.float16, torch.float32):
+    if tensor.dtype not in (torch.float16, torch.float32, torch.uint8):
         raise ValueError(f'Unexpected dtype: {tensor.dtype}')
     if hw is not None and tuple(tensor.shape[1:]) != tuple(hw):
         raise ValueError(f'Spatial mismatch: {tuple(tensor.shape)} versus {hw}')
-    if not torch.isfinite(tensor).all() or tensor.min() < 0 or tensor.max() > 1:
-        raise ValueError('Nonfinite/out-of-range HSI')
+    if tensor.dtype != torch.uint8:
+        if not torch.isfinite(tensor).all() or tensor.min() < 0 or tensor.max() > 1:
+            raise ValueError('Nonfinite/out-of-range HSI')
     return tensor
 
 

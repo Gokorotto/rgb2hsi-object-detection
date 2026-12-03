@@ -77,7 +77,7 @@ class Restormer(nn.Module):
     """
     Restormer model adapted for RGB-to-HSI reconstruction.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_blocks=4, num_heads=4, expansion_factor=2.66):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_blocks=4, num_heads=4, expansion_factor=2.66):
         super(Restormer, self).__init__()
         
         self.embed = nn.Conv2d(in_ch, dim, kernel_size=3, padding=1)

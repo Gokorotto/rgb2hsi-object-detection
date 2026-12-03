@@ -1,3 +1,9 @@
+"""AUXILIARY COLAB MODEL HELPER (early cyclic ImageNet normalization prototype).
+
+NOTE: For the verified V5 Faster R-CNN (V1) 31-channel training/evaluation
+protocol with empirical 256-cube normalization, see
+`stage2_detection/train_fasterrcnn_v1_hsi.py`.
+"""
 import torch
 import torch.nn as nn
 import torchvision

@@ -1,0 +1,18 @@
+family,model,registry_key,params_m,mrae,rmse,psnr_db,ssim,sam_rad,notes
+CNN,HSCNN-Base,hscnn,5.65,0.0970,0.0235,33.76,0.9590,0.0760,encoder-decoder + 4 residual bottlenecks (base=64)
+CNN,HSCNN-Wide,hscnn_wide,22.53,0.0867,0.0226,33.91,0.9692,0.0704,encoder-decoder + 4 residual bottlenecks (base=128)
+CNN,HSCNN-Large,hscnn_large,19.82,0.0947,0.0228,34.08,0.9605,0.0763,encoder-decoder + 16 residual bottlenecks (base=64)
+CNN,U-Net,unet,13.32,0.1058,0.0290,32.06,0.9540,0.0834,standard 2d u-net with skip connections
+CNN,HDNet,hdnet,0.47,0.0798,0.0221,34.33,0.9652,0.0727,6 single-res residual conv blocks + spatial-channel gating (no freq branch)
+CNN,ConvMixer,convmixer,0.08,0.2170,0.0684,24.74,0.8158,0.1306,isotropic patch depthwise+pointwise conv mixer
+Attention/Gated,AWAN-Base,awan,0.69,0.0713,0.0210,34.83,0.9683,0.0700,8 residual channel-spatial attention blocks base=64 (no css prior)
+Attention/Gated,AWAN-Large,awan_large,2.20,0.0625,0.0187,35.93,0.9783,0.0648,12 residual channel-spatial attention blocks base=96 (no css prior)
+Attention/Gated,NAFNet-Base,nafnet,0.26,0.0777,0.0231,34.37,0.9748,0.0793,8 simplegate blocks (dim=64)
+Attention/Gated,NAFNet-Small,nafnet_small,0.15,0.0706,0.0225,34.59,0.9776,0.0772,8 simplegate blocks (dim=48)
+Transformer,Restormer-Small,restormer_small,0.14,0.0574,0.0167,36.49,0.9848,0.0592,4 single-res mdta+gdfn blocks (dim=48 heads=4)
+Transformer,Restormer-Base,restormer,0.24,0.0581,0.0178,36.21,0.9864,0.0643,4 single-res mdta+gdfn blocks (dim=64 heads=4)
+Transformer,Restormer-Large,restormer_large,0.74,0.0497,0.0159,37.19,0.9895,0.0551,6 single-res mdta+gdfn blocks (dim=96 heads=8) - selected
+Transformer,MST-Large,mst_large,0.73,0.0526,0.0154,37.19,0.9886,0.0568,6 sequential spectral multi-head attention blocks (dim=96)
+Transformer,SwinIR,swinir,0.61,0.0635,0.0185,35.93,0.9858,0.0629,shifted-window spatial self-attention adaptation
+Transformer,Uformer,uformer,74.14,0.1466,0.0390,29.33,0.9264,0.0927,u-shaped locally enhanced window transformer adaptation
+State-Space,HSI-Mamba,mamba,0.27,0.0910,0.0232,33.41,0.9705,0.0815,4 visualmamba blocks using pure-pytorch cumsum simplifiedssm

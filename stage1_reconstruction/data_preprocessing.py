@@ -1,29 +1,18 @@
-"""
-Veri ön işleme: NTIRE2020 .mat dosyalarından RGB + 7-bant HSI çıkarma.
-
-Kullanım:
-    python data_preprocessing.py
-    python data_preprocessing.py --track realworld   # Real World track
-"""
+# extract rgb + 31-band hsi pairs from ntire 2020 .mat files
 import argparse
+import json
 import os
 import random
 import shutil
 
 import numpy as np
 from scipy.io import loadmat
-from PIL import Image
 from tqdm import tqdm
 
-# Tekrarlanabilirlik
 SEED = 42
-random.seed(SEED)
-np.random.seed(SEED)
-
-# 31 bant seçimi (400nm - 700nm arası tüm spektral bantlar)
 BAND_INDICES = list(range(31))
+TRAIN_VAL_SPLIT = 0.85
 
-# Veri kaynakları
 PATHS = {
     "train_spectral": "NTIRE2020_Train_Spectral",
     "train_clean": "NTIRE2020_Train_Clean",
@@ -33,7 +22,6 @@ PATHS = {
     "val_realworld": "NTIRE2020_Validation_RealWorld",
 }
 
-# Çıktı klasörleri
 OUTPUT = {
     "train_rgb": "data/train/rgb",
     "train_hsi": "data/train/hsi",
@@ -43,209 +31,114 @@ OUTPUT = {
     "test_hsi": "data/test/hsi",
 }
 
-TRAIN_VAL_SPLIT = 0.85  # %85 train, %15 validation
 
-
+# load 31 spectral bands from .mat -> float32 [0, 1]
 def extract_hsi_bands(mat_path: str, band_indices: list) -> np.ndarray:
-    """
-    .mat dosyasından belirli bantları çıkar.
-
-    Args:
-        mat_path: .mat dosya yolu
-        band_indices: Seçilecek bant indeksleri
-
-    Returns:
-        HSI verisi (H, W, len(band_indices)), float32, [0, 1] aralığında
-    """
     data = loadmat(mat_path)
-    # NTIRE2020 .mat dosyalarında anahtar 'cube' veya 'rad'
     if "cube" in data:
         cube = data["cube"]
     elif "rad" in data:
         cube = data["rad"]
     else:
-        # İlk büyük matrisi bul
         for key in data:
-            if not key.startswith("_") and isinstance(data[key], np.ndarray):
-                if data[key].ndim == 3:
-                    cube = data[key]
-                    break
+            if not key.startswith("_") and isinstance(data[key], np.ndarray) and data[key].ndim == 3:
+                cube = data[key]
+                break
         else:
-            raise ValueError(f"HSI küpü bulunamadı: {mat_path}, keys: {list(data.keys())}")
+            raise ValueError(f"hsi cube not found in {mat_path}, keys={list(data.keys())}")
 
     cube = cube.astype(np.float32)
-
-    # [0, 1] aralığına normalize et
     if cube.max() > 1.0:
         cube = cube / cube.max()
-
-    # Seçili bantları al
-    selected = cube[:, :, band_indices]
-    return selected
+    return cube[:, :, band_indices]
 
 
 def get_rgb_filename(base_id: str, track: str) -> str:
-    """RGB dosya adını oluştur."""
-    if track == "clean":
-        return f"{base_id}_clean.png"
-    else:
-        return f"{base_id}_RealWorld.jpg"
+    return f"{base_id}_clean.png" if track == "clean" else f"{base_id}_RealWorld.jpg"
 
 
-def process_split(
-    spectral_dir: str,
-    rgb_dir: str,
-    mat_files: list,
-    out_rgb: str,
-    out_hsi: str,
-    track: str,
-    split_name: str,
-):
-    """
-    Belirli bir split için .mat → HSI (.npy) + RGB kopyalama işlemi.
-    """
+# copy rgb and save 31-band .npy cube for one split
+def process_split(spectral_dir, rgb_dir, mat_files, out_rgb, out_hsi, track, split_name):
     os.makedirs(out_rgb, exist_ok=True)
     os.makedirs(out_hsi, exist_ok=True)
+    rgb_ext = ".png" if track == "clean" else ".jpg"
 
-    for mat_file in tqdm(mat_files, desc=f"{split_name}"):
-        base_id = os.path.splitext(mat_file)[0]  # örn: ARAD_HS_0001
-        mat_path = os.path.join(spectral_dir, mat_file)
+    for mat_file in tqdm(mat_files, desc=split_name):
+        base_id = os.path.splitext(mat_file)[0]
+        rgb_src = os.path.join(rgb_dir, get_rgb_filename(base_id, track))
+        if not os.path.exists(rgb_src):
+            raise FileNotFoundError(f"missing rgb file: {rgb_src}")
 
-        # HSI bantlarını çıkar
-        hsi = extract_hsi_bands(mat_path, BAND_INDICES)
-        npy_path = os.path.join(out_hsi, f"{base_id}.npy")
-        np.save(npy_path, hsi)
-
-        # RGB kopyala
-        rgb_filename = get_rgb_filename(base_id, track)
-        rgb_src = os.path.join(rgb_dir, rgb_filename)
-        # Çıktıda basit isim kullan (track suffix'i kaldır)
-        rgb_ext = ".png" if track == "clean" else ".jpg"
-        rgb_dst = os.path.join(out_rgb, f"{base_id}{rgb_ext}")
-
-        if os.path.exists(rgb_src):
-            shutil.copy2(rgb_src, rgb_dst)
-        else:
-            print(f"  [UYARI] RGB bulunamadı: {rgb_src}")
+        hsi = extract_hsi_bands(os.path.join(spectral_dir, mat_file), BAND_INDICES)
+        np.save(os.path.join(out_hsi, f"{base_id}.npy"), hsi)
+        shutil.copy2(rgb_src, os.path.join(out_rgb, f"{base_id}{rgb_ext}"))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="NTIRE2020 veri ön işleme")
-    parser.add_argument(
-        "--track",
-        type=str,
-        default="clean",
-        choices=["clean", "realworld"],
-        help="RGB track seçimi (varsayılan: clean)",
+    p = argparse.ArgumentParser(description="ntire 2020 rgb/hsi preprocessing")
+    p.add_argument("--track", default="clean", choices=["clean", "realworld"])
+    p.add_argument("--base_dir", default=".")
+    p.add_argument(
+        "--split",
+        default="official",
+        choices=["official", "internal"],
+        help="official: 450 train -> data/train, 10 official val -> data/val (paper default); internal: 85/15 split + official val -> data/test",
     )
-    parser.add_argument(
-        "--base_dir",
-        type=str,
-        default=".",
-        help="Proje kök dizini",
-    )
-    args = parser.parse_args()
+    args = p.parse_args()
+
+    random.seed(SEED)
+    np.random.seed(SEED)
 
     base = args.base_dir
     track = args.track
+    train_spectral = os.path.join(base, PATHS["train_spectral"])
+    train_rgb_src = os.path.join(base, PATHS[f"train_{track}"])
+    val_spectral = os.path.join(base, PATHS["val_spectral"])
+    val_rgb_src = os.path.join(base, PATHS[f"val_{track}"])
 
-    print(f"Track: {track}")
-    print(f"Bant indeksleri: {BAND_INDICES}")
-    print(f"Train/Val split: {TRAIN_VAL_SPLIT:.0%} / {1 - TRAIN_VAL_SPLIT:.0%}")
-    print()
-
-    # Kaynak dizinleri
-    train_spectral = os.path.join(base, PATHS["train_spectral"]) if os.path.isdir(os.path.join(base, PATHS["train_spectral"])) else base
-    train_rgb_src = os.path.join(base, PATHS[f"train_{track}"]) if os.path.isdir(os.path.join(base, PATHS[f"train_{track}"])) else base
-    val_spectral = os.path.join(base, PATHS["val_spectral"]) if os.path.isdir(os.path.join(base, PATHS["val_spectral"])) else base
-    val_rgb_src = os.path.join(base, PATHS[f"val_{track}"]) if os.path.isdir(os.path.join(base, PATHS[f"val_{track}"])) else base
-
-    # Kontrol (Sadece train klasörleri zorunlu, val klasörleri opsiyoneldir)
-    for d in [train_spectral, train_rgb_src]:
+    for d in (train_spectral, train_rgb_src, val_spectral, val_rgb_src):
         if not os.path.isdir(d):
-            print(f"HATA: Klasör bulunamadı: {d}")
-            return
-            
-    has_val_set = os.path.isdir(val_spectral) and os.path.isdir(val_rgb_src)
+            raise FileNotFoundError(f"missing ntire directory: {d}")
 
-    # ============================================================
-    # Train .mat dosyalarını listele ve karıştır
-    # ============================================================
-    all_mat_files = sorted([f for f in os.listdir(train_spectral) if f.endswith(".mat")])
-    print(f"Toplam train .mat dosyası: {len(all_mat_files)}")
+    train_mats = sorted(f for f in os.listdir(train_spectral) if f.endswith(".mat"))
+    val_mats = sorted(f for f in os.listdir(val_spectral) if f.endswith(".mat"))
 
-    random.shuffle(all_mat_files)
-    n_train = int(len(all_mat_files) * TRAIN_VAL_SPLIT)
+    if args.split == "official":
+        # paper protocol: 450 official train scenes and 10 disjoint official val scenes
+        process_split(train_spectral, train_rgb_src, train_mats, os.path.join(base, OUTPUT["train_rgb"]), os.path.join(base, OUTPUT["train_hsi"]), track, "train")
+        process_split(val_spectral, val_rgb_src, val_mats, os.path.join(base, OUTPUT["val_rgb"]), os.path.join(base, OUTPUT["val_hsi"]), track, "val")
+        split_info = {
+            "mode": "official",
+            "seed": SEED,
+            "track": track,
+            "band_indices": BAND_INDICES,
+            "train_files": [os.path.splitext(f)[0] for f in train_mats],
+            "val_files": [os.path.splitext(f)[0] for f in val_mats],
+        }
+    else:
+        shuffled = list(train_mats)
+        random.shuffle(shuffled)
+        n_train = int(len(shuffled) * TRAIN_VAL_SPLIT)
+        tr_sub, va_sub = shuffled[:n_train], shuffled[n_train:]
+        process_split(train_spectral, train_rgb_src, tr_sub, os.path.join(base, OUTPUT["train_rgb"]), os.path.join(base, OUTPUT["train_hsi"]), track, "train")
+        process_split(train_spectral, train_rgb_src, va_sub, os.path.join(base, OUTPUT["val_rgb"]), os.path.join(base, OUTPUT["val_hsi"]), track, "val")
+        process_split(val_spectral, val_rgb_src, val_mats, os.path.join(base, OUTPUT["test_rgb"]), os.path.join(base, OUTPUT["test_hsi"]), track, "test")
+        split_info = {
+            "mode": "internal",
+            "seed": SEED,
+            "track": track,
+            "band_indices": BAND_INDICES,
+            "train_val_split": TRAIN_VAL_SPLIT,
+            "train_files": sorted(os.path.splitext(f)[0] for f in tr_sub),
+            "val_files": sorted(os.path.splitext(f)[0] for f in va_sub),
+            "test_files": [os.path.splitext(f)[0] for f in val_mats],
+        }
 
-    train_files = all_mat_files[:n_train]
-    val_files = all_mat_files[n_train:]
-    print(f"Train: {len(train_files)}, Validation: {len(val_files)}")
-
-    # ============================================================
-    # Test seti (NTIRE validation — tamamen bağımsız)
-    # ============================================================
-    test_mat_files = sorted([f for f in os.listdir(val_spectral) if f.endswith(".mat")])
-    print(f"Test (bağımsız): {len(test_mat_files)}")
-    print()
-
-    # ============================================================
-    # İşle
-    # ============================================================
-    # Train
-    process_split(
-        train_spectral, train_rgb_src, train_files,
-        os.path.join(base, OUTPUT["train_rgb"]),
-        os.path.join(base, OUTPUT["train_hsi"]),
-        track, "Train",
-    )
-
-    # Validation
-    process_split(
-        train_spectral, train_rgb_src, val_files,
-        os.path.join(base, OUTPUT["val_rgb"]),
-        os.path.join(base, OUTPUT["val_hsi"]),
-        track, "Validation",
-    )
-
-    # Test (NTIRE validation set - opsiyonel)
-    if has_val_set and test_mat_files:
-        process_split(
-            val_spectral, val_rgb_src, test_mat_files,
-            os.path.join(base, OUTPUT["test_rgb"]),
-            os.path.join(base, OUTPUT["test_hsi"]),
-            track, "Test",
-        )
-
-    # ============================================================
-    # Split bilgisini kaydet (tekrarlanabilirlik)
-    # ============================================================
-    split_info = {
-        "seed": SEED,
-        "track": track,
-        "band_indices": BAND_INDICES,
-        "train_val_split": TRAIN_VAL_SPLIT,
-        "train_files": sorted([os.path.splitext(f)[0] for f in train_files]),
-        "val_files": sorted([os.path.splitext(f)[0] for f in val_files]),
-        "test_files": sorted([os.path.splitext(f)[0] for f in test_mat_files]),
-    }
-
-    import json
     os.makedirs(os.path.join(base, "data"), exist_ok=True)
     split_path = os.path.join(base, "data", "split_info.json")
-    with open(split_path, "w") as f:
+    with open(split_path, "w", encoding="utf-8") as f:
         json.dump(split_info, f, indent=2)
-    print(f"\nSplit bilgisi kaydedildi: {split_path}")
-
-    # Özet
-    print("\n" + "=" * 60)
-    print("VERİ ÖN İŞLEME TAMAMLANDI")
-    print("=" * 60)
-    for label, path in OUTPUT.items():
-        full = os.path.join(base, path)
-        if os.path.isdir(full):
-            count = len(os.listdir(full))
-            print(f"  {label}: {count} dosya -> {full}")
-    print(f"\nSeçilen bantlar: {BAND_INDICES} (Toplam {len(BAND_INDICES)} bant)")
+    print(f"done ({args.split}) | train={len(split_info['train_files'])} val={len(split_info['val_files'])} | saved {split_path}")
 
 
 if __name__ == "__main__":

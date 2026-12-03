@@ -179,7 +179,11 @@ def input_pipeline(representation, hsi_dir=None):
         else:
             tensor = torch.load(Path(hsi_dir) / (path.stem + '.pt'), map_location='cpu', weights_only=True)
             validate_tensor(tensor, (h, w))
-            im = tensor.float().permute(1, 2, 0).numpy() * 255
+            # uint8 cubes are already in [0, 255]; float cubes are in [0, 1]
+            if tensor.dtype == torch.uint8:
+                im = tensor.permute(1, 2, 0).numpy().astype(np.float32)
+            else:
+                im = tensor.float().permute(1, 2, 0).numpy() * 255.0
         if rect_mode:
             ratio = dataset.imgsz / max(h, w)
             size = min(math.ceil(w * ratio), dataset.imgsz), min(math.ceil(h * ratio), dataset.imgsz)

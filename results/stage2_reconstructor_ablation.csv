@@ -1,0 +1,7 @@
+reconstructor,family,stage1_mrae,seed,map50,map50_95
+Restormer-Large,Transformer,0.0497,42,0.651420,0.421628
+Restormer-Large,Transformer,0.0497,123,0.645739,0.418801
+AWAN-Large,Attention,0.0625,42,0.599440,0.386010
+AWAN-Large,Attention,0.0625,123,0.597190,0.382886
+HSCNN-Large,CNN,0.0947,42,0.581540,0.372704
+HSCNN-Large,CNN,0.0947,123,0.584450,0.377036

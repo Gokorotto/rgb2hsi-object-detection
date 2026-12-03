@@ -81,7 +81,7 @@ class MST(nn.Module):
     Uses channel-wise (spectral) attention instead of spatial attention
     for memory efficiency and spectral reconstruction quality.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_blocks=4):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_blocks=4):
         super(MST, self).__init__()
         
         self.embed = nn.Conv2d(in_ch, dim, kernel_size=3, padding=1)

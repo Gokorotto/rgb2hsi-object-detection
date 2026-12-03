@@ -22,7 +22,7 @@ class UNet(nn.Module):
     Standard U-Net encoder-decoder.
     """
 
-    def __init__(self, in_ch=3, out_ch=7, base=64):
+    def __init__(self, in_ch=3, out_ch=31, base=64):
         super().__init__()
         # Encoder
         self.inc = double_conv(in_ch, base)

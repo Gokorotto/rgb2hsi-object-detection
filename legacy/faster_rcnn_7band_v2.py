@@ -1,3 +1,10 @@
+"""LEGACY / EARLY PROTOTYPE (7-band Faster R-CNN ResNet-50-FPN V2 helper).
+
+NOTE: Retained for archival provenance only. The V5 manuscript Faster R-CNN
+experiments used ResNet-50-FPN V1 with 31-band inputs, empirical 256-cube
+normalization, AdamW(1e-4, wd=5e-4), and LambdaLR linear decay for 30 epochs.
+See `stage2_detection/train_fasterrcnn_v1_hsi.py` for the verified V5 script.
+"""
 import torch
 import torch.nn as nn
 import torchvision

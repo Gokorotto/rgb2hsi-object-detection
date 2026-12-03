@@ -49,7 +49,7 @@ class HDNet(nn.Module):
     """
     Hierarchical Spectral Dynamics Network for RGB-to-HSI reconstruction.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_blocks=6):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_blocks=6):
         super().__init__()
         self.embed = nn.Conv2d(in_ch, dim, 3, padding=1)
         

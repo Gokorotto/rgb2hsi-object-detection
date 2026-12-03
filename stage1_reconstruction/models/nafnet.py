@@ -77,7 +77,7 @@ class NAFNet(nn.Module):
     Nonlinear Activation Free Network for RGB-to-HSI reconstruction.
     No ReLU, no GELU — just element-wise multiplication (SimpleGate).
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_blocks=8):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_blocks=8):
         super().__init__()
 
         self.embed = nn.Conv2d(in_ch, dim, 3, padding=1)

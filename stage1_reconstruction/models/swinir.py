@@ -140,7 +140,7 @@ class SwinIR(nn.Module):
     SwinIR adapted for RGB-to-HSI reconstruction.
     Window-based local attention with shifted windows for cross-window info.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_heads=4, num_rstb=4, window_size=8):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_heads=4, num_rstb=4, window_size=8):
         super().__init__()
 
         self.embed = nn.Conv2d(in_ch, dim, 3, padding=1)

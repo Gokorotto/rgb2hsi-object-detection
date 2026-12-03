@@ -69,7 +69,7 @@ class AWAN(nn.Module):
     Attention-based Weighted Aggregation Network (AWAN) adapted for thesis.
     Uses Dual Attention Blocks for high fidelity spectral recovery.
     """
-    def __init__(self, in_ch=3, out_ch=7, base=64, num_blocks=8):
+    def __init__(self, in_ch=3, out_ch=31, base=64, num_blocks=8):
         super(AWAN, self).__init__()
         
         # Initial feature extraction

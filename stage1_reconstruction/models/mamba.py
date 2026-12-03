@@ -99,7 +99,7 @@ class HSIMamba(nn.Module):
     """
     Visual Mamba Architecture for RGB-to-HSI.
     """
-    def __init__(self, in_ch=3, out_ch=7, dim=64, num_blocks=4):
+    def __init__(self, in_ch=3, out_ch=31, dim=64, num_blocks=4):
         super().__init__()
         self.embed = nn.Conv2d(in_ch, dim, 3, padding=1)
         self.blocks = nn.Sequential(*[VisualMambaBlock(dim) for _ in range(num_blocks)])

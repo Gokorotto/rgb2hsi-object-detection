@@ -13,7 +13,10 @@ checkpoints/
 weights/
 runs/
 outputs/
-results/
+figures_v5/
+stage1_reconstruction/results/
+!results/
+!results/*.csv
 *.pt
 *.pth
 *.ckpt

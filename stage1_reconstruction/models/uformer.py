@@ -132,7 +132,7 @@ class Uformer(nn.Module):
         depths: Number of transformer blocks at each level
     """
     
-    def __init__(self, in_ch=3, out_ch=7, base=64, window_size=8, 
+    def __init__(self, in_ch=3, out_ch=31, base=64, window_size=8, 
                  num_heads=4, depths=[2, 2, 2, 2]):
         super().__init__()
         
